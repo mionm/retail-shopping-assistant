@@ -479,7 +479,7 @@ class Retriever:
                 logging.info(f"CATALOG RETRIEVER | retrieve() | Obtained embedding...")
             i2i_task = asyncio.to_thread(self.image_db.similarity_search_with_relevance_scores, base64_string, k=k*len(query))
 
-            unformatted_results = await asyncio.gather(*t2t_tasks, i2i_task)
+            unformatted_results = await asyncio.gather(*t2t_tasks, i2i_task, return_exceptions=True)
         else:
             if verbose:
                 logging.info(f"CATALOG RETRIEVER | retrieve() | Text-only retrieval. Queries: {local_queries}")
@@ -489,13 +489,24 @@ class Retriever:
                 if verbose:
                     logging.info(f"\t| retrieve() | Launching text-only retrieval. Query type: {type(local_query)}, Query: {local_query}")
                 results.append(asyncio.to_thread(self.text_db.similarity_search_with_relevance_scores, local_query, k=k*len(query)))
-            unformatted_results = await asyncio.gather(*results)
+            unformatted_results = await asyncio.gather(*results, return_exceptions=True)
 
         sorted_unformatted_results = []
         for query_results in unformatted_results:
+            if isinstance(query_results, Exception):
+                logging.error(
+                    "CATALOG RETRIEVER | retrieve() | Retrieval branch failed; "
+                    "continuing with available results. Error: %s",
+                    query_results,
+                )
+                continue
             # Sort each list of (Document, score) tuples by the score in descending order
             sorted_query_results = sorted(query_results, key=lambda item: item[1], reverse=True)
             sorted_unformatted_results.append(sorted_query_results)
+
+        if not sorted_unformatted_results:
+            logging.warning("CATALOG RETRIEVER | retrieve() | No retrieval branches returned results.")
+            return [], [], [], [], []
 
         if verbose:
             logging.info(f"""CATALOG RETRIEVER | retrieve() | Pre-interleaving data
