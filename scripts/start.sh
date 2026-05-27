@@ -5,8 +5,6 @@ ROOT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 ENV_FILE="${ROOT_DIR}/.env"
 RUNTIME_DIR="${ROOT_DIR}/.runtime"
 PORTS_ENV_FILE="${RUNTIME_DIR}/ports.env"
-MAIN_OVERRIDE_FILE="${RUNTIME_DIR}/ports.override.yml"
-NIM_OVERRIDE_FILE="${RUNTIME_DIR}/ports.nim.override.yml"
 
 if [[ ! -f "${ENV_FILE}" ]]; then
   echo "Missing .env. Run scripts/setup.sh first." >&2
@@ -43,21 +41,31 @@ source <(sed 's/\r$//' "${ENV_FILE}")
 
 NIM_RUN_MODE="${NIM_RUN_MODE:-api}"
 API_KEY="${NVIDIA_API_KEY:-${NGC_API_KEY:-}}"
+PORT_MIN="${PORT_MIN:-6000}"
+PORT_MAX="${PORT_MAX:-6050}"
+ALLOCATED_PORTS=""
+RESOLVED_PORT=""
 
 cd "${ROOT_DIR}"
 mkdir -p "${RUNTIME_DIR}"
 
 find_free_port() {
   local start_port="$1"
-  local max_tries="${2:-200}"
-  "${PYTHON_BIN}" - "$start_port" "$max_tries" <<'PY'
+  "${PYTHON_BIN}" - "$start_port" "$PORT_MIN" "$PORT_MAX" "$ALLOCATED_PORTS" <<'PY'
 import socket
 import sys
 
 start = int(sys.argv[1])
-tries = int(sys.argv[2])
+low = int(sys.argv[2])
+high = int(sys.argv[3])
+allocated = {int(p) for p in sys.argv[4].split() if p.strip()}
 
-for p in range(start, start + tries):
+if start < low or start > high:
+    start = low
+
+for p in range(start, high + 1):
+    if p in allocated:
+        continue
     s = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
     s.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
     try:
@@ -72,18 +80,32 @@ raise SystemExit(1)
 PY
 }
 
-port_ui="$(find_free_port "${PORT_UI:-3000}")"
-port_chain="$(find_free_port "${PORT_CHAIN:-8009}")"
-port_catalog="$(find_free_port "${PORT_CATALOG:-8010}")"
-port_memory="$(find_free_port "${PORT_MEMORY:-8011}")"
-port_rails="$(find_free_port "${PORT_RAILS:-8012}")"
-port_etcd="$(find_free_port "${PORT_ETCD:-2379}")"
-port_minio_api="$(find_free_port "${PORT_MINIO_API:-9000}")"
-port_minio_console="$(find_free_port "${PORT_MINIO_CONSOLE:-9001}")"
-port_milvus="$(find_free_port "${PORT_MILVUS:-19530}")"
-port_milvus_metrics="$(find_free_port "${PORT_MILVUS_METRICS:-9091}")"
+allocate_port() {
+  local requested_port="$1"
+  local port
+  port="$(find_free_port "$requested_port")"
+  if [[ -z "$port" ]]; then
+    echo "Unable to find a free port in ${PORT_MIN}-${PORT_MAX}" >&2
+    exit 1
+  fi
+  ALLOCATED_PORTS="${ALLOCATED_PORTS} ${port}"
+  RESOLVED_PORT="$port"
+}
+
+allocate_port "${PORT_UI:-${HTTP_HOST_PORT:-6010}}"; port_ui="$RESOLVED_PORT"
+allocate_port "${PORT_CHAIN:-${CHAIN_SERVER_PORT:-6011}}"; port_chain="$RESOLVED_PORT"
+allocate_port "${PORT_CATALOG:-${CATALOG_RETRIEVER_PORT:-6012}}"; port_catalog="$RESOLVED_PORT"
+allocate_port "${PORT_MEMORY:-${MEMORY_RETRIEVER_PORT:-6013}}"; port_memory="$RESOLVED_PORT"
+allocate_port "${PORT_RAILS:-${GUARDRAILS_PORT:-6014}}"; port_rails="$RESOLVED_PORT"
+allocate_port "${PORT_ETCD:-${ETCD_PORT:-6015}}"; port_etcd="$RESOLVED_PORT"
+allocate_port "${PORT_MINIO_API:-${MINIO_PORT:-6016}}"; port_minio_api="$RESOLVED_PORT"
+allocate_port "${PORT_MINIO_CONSOLE:-${MINIO_CONSOLE_PORT:-6017}}"; port_minio_console="$RESOLVED_PORT"
+allocate_port "${PORT_MILVUS:-${MILVUS_PORT:-6018}}"; port_milvus="$RESOLVED_PORT"
+allocate_port "${PORT_MILVUS_METRICS:-${MILVUS_HEALTH_PORT:-6019}}"; port_milvus_metrics="$RESOLVED_PORT"
 
 cat > "${PORTS_ENV_FILE}" <<EOF
+PORT_MIN=${PORT_MIN}
+PORT_MAX=${PORT_MAX}
 PORT_UI=${port_ui}
 PORT_CHAIN=${port_chain}
 PORT_CATALOG=${port_catalog}
@@ -96,35 +118,16 @@ PORT_MILVUS=${port_milvus}
 PORT_MILVUS_METRICS=${port_milvus_metrics}
 EOF
 
-cat > "${MAIN_OVERRIDE_FILE}" <<EOF
-services:
-  chain-server:
-    ports:
-      - "${port_chain}:8009"
-  catalog-retriever:
-    ports:
-      - "${port_catalog}:8010"
-  memory-retriever:
-    ports:
-      - "${port_memory}:8011"
-  rails:
-    ports:
-      - "${port_rails}:8012"
-  etcd:
-    ports:
-      - "${port_etcd}:2379"
-  minio:
-    ports:
-      - "${port_minio_api}:9000"
-      - "${port_minio_console}:9001"
-  milvus:
-    ports:
-      - "${port_milvus}:19530"
-      - "${port_milvus_metrics}:9091"
-  nginx:
-    ports:
-      - "${port_ui}:80"
-EOF
+export HTTP_HOST_PORT="${port_ui}"
+export CHAIN_SERVER_PORT="${port_chain}"
+export CATALOG_RETRIEVER_PORT="${port_catalog}"
+export MEMORY_RETRIEVER_PORT="${port_memory}"
+export GUARDRAILS_PORT="${port_rails}"
+export ETCD_PORT="${port_etcd}"
+export MINIO_PORT="${port_minio_api}"
+export MINIO_CONSOLE_PORT="${port_minio_console}"
+export MILVUS_PORT="${port_milvus}"
+export MILVUS_HEALTH_PORT="${port_milvus_metrics}"
 
 if [[ "${NIM_RUN_MODE}" == "api" ]]; then
   if [[ -z "${API_KEY}" ]]; then
@@ -138,7 +141,7 @@ if [[ "${NIM_RUN_MODE}" == "api" ]]; then
   export RAIL_API_KEY="${RAIL_API_KEY:-$API_KEY}"
   export NGC_API_KEY="${NGC_API_KEY:-$API_KEY}"
 
-  "${COMPOSE_CMD[@]}" -f docker-compose.yaml -f "${MAIN_OVERRIDE_FILE}" up -d --build
+  "${COMPOSE_CMD[@]}" -f docker-compose.yaml up -d --build
 else
   export CONFIG_OVERRIDE="${CONFIG_OVERRIDE:-}"
   export LOCAL_NIM_CACHE="${LOCAL_NIM_CACHE:-$HOME/.cache/nim}"
@@ -154,33 +157,20 @@ else
     exit 1
   fi
 
-  nim_nemotron="$(find_free_port "${PORT_NIM_NEMOTRON:-8000}")"
-  nim_embedqa="$(find_free_port "${PORT_NIM_EMBEDQA:-8001}")"
-  nim_nvclip="$(find_free_port "${PORT_NIM_NVCLIP:-8002}")"
-  nim_content="$(find_free_port "${PORT_NIM_CONTENT:-8003}")"
-  nim_topic="$(find_free_port "${PORT_NIM_TOPIC:-8004}")"
+  allocate_port "${PORT_NIM_NEMOTRON:-6020}"; nim_nemotron="$RESOLVED_PORT"
+  allocate_port "${PORT_NIM_EMBEDQA:-6021}"; nim_embedqa="$RESOLVED_PORT"
+  allocate_port "${PORT_NIM_NVCLIP:-6022}"; nim_nvclip="$RESOLVED_PORT"
+  allocate_port "${PORT_NIM_CONTENT:-6023}"; nim_content="$RESOLVED_PORT"
+  allocate_port "${PORT_NIM_TOPIC:-6024}"; nim_topic="$RESOLVED_PORT"
 
-  cat > "${NIM_OVERRIDE_FILE}" <<EOF
-services:
-  nemotron:
-    ports:
-      - "${nim_nemotron}:8000"
-  embedqa:
-    ports:
-      - "${nim_embedqa}:8000"
-  nvclip:
-    ports:
-      - "${nim_nvclip}:8000"
-  content:
-    ports:
-      - "${nim_content}:8000"
-  topic_control:
-    ports:
-      - "${nim_topic}:8000"
-EOF
+  export NIM_NEMOTRON_PORT="${nim_nemotron}"
+  export NIM_EMBEDQA_PORT="${nim_embedqa}"
+  export NIM_NVCLIP_PORT="${nim_nvclip}"
+  export NIM_CONTENT_PORT="${nim_content}"
+  export NIM_TOPIC_PORT="${nim_topic}"
 
-  "${COMPOSE_CMD[@]}" -f docker-compose-nim-local.yaml -f "${NIM_OVERRIDE_FILE}" up -d
-  "${COMPOSE_CMD[@]}" -f docker-compose.yaml -f "${MAIN_OVERRIDE_FILE}" up -d --build
+  "${COMPOSE_CMD[@]}" -f docker-compose-nim-local.yaml up -d
+  "${COMPOSE_CMD[@]}" -f docker-compose.yaml up -d --build
 fi
 
 echo "Started. Open http://localhost:${port_ui}"

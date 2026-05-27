@@ -1,6 +1,7 @@
 # Local NVIDIA configuration overrides
 **/config-nvidia-local.yaml
 **/config-local.yaml
+.runtime/
 
 catalog_retriever/volumes
 tests/conversations

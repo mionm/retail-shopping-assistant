@@ -8,7 +8,7 @@ services:
   nemotron:
     image: nvcr.io/nim/nvidia/nemotron-3-super-120b-a12b:latest
     ports:
-      - "8000:8000"
+      - "${NIM_NEMOTRON_PORT:-6020}:8000"
     environment:
       - NGC_API_KEY=${NGC_API_KEY}
       - NIM_PASSTHROUGH_ARGS=--enable-auto-tool-choice --tool-call-parser llama3_json
@@ -30,7 +30,7 @@ services:
   nvclip:
     image: nvcr.io/nim/nvidia/nvclip:2.0.0
     ports:
-      - "8002:8000"
+      - "${NIM_NVCLIP_PORT:-6022}:8000"
     environment:
       - NGC_API_KEY=${NGC_API_KEY}
     volumes:
@@ -49,7 +49,7 @@ services:
   embedqa:
     image: nvcr.io/nim/nvidia/nv-embedqa-e5-v5:1.6
     ports:
-      - "8001:8000"
+      - "${NIM_EMBEDQA_PORT:-6021}:8000"
     environment:
       - NGC_API_KEY=${NGC_API_KEY}
     volumes:
@@ -69,7 +69,7 @@ services:
   content:
     image: nvcr.io/nim/nvidia/llama-3.1-nemoguard-8b-content-safety:1.10.1
     ports:
-      - "8003:8000"
+      - "${NIM_CONTENT_PORT:-6023}:8000"
     environment:
       - NGC_API_KEY=${NGC_API_KEY}
       - NIM_KVCACHE_PERCENT=.4
@@ -90,7 +90,7 @@ services:
   topic_control:
     image: nvcr.io/nim/nvidia/llama-3.1-nemoguard-8b-topic-control:1.0.0
     ports:
-      - "8004:8000"
+      - "${NIM_TOPIC_PORT:-6024}:8000"
     environment:
       - NGC_API_KEY=${NGC_API_KEY}
       - NIM_KVCACHE_PERCENT=.4
@@ -112,4 +112,3 @@ networks:
   shopping-network:
     driver: bridge
     name: retail-shopping-assistant_shopping-network
-

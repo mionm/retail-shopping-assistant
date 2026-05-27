@@ -4,8 +4,6 @@ set -euo pipefail
 ROOT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 ENV_FILE="${ROOT_DIR}/.env"
 RUNTIME_DIR="${ROOT_DIR}/.runtime"
-MAIN_OVERRIDE_FILE="${RUNTIME_DIR}/ports.override.yml"
-NIM_OVERRIDE_FILE="${RUNTIME_DIR}/ports.nim.override.yml"
 
 if [[ -f "${ENV_FILE}" ]]; then
   # shellcheck disable=SC1090
@@ -26,10 +24,10 @@ NIM_RUN_MODE="${NIM_RUN_MODE:-api}"
 cd "${ROOT_DIR}"
 
 if [[ "${NIM_RUN_MODE}" == "local_nim" ]]; then
-  "${COMPOSE_CMD[@]}" -f docker-compose.yaml -f "${MAIN_OVERRIDE_FILE}" down --remove-orphans || true
-  "${COMPOSE_CMD[@]}" -f docker-compose-nim-local.yaml -f "${NIM_OVERRIDE_FILE}" down --remove-orphans || true
+  "${COMPOSE_CMD[@]}" -f docker-compose.yaml down --remove-orphans || true
+  "${COMPOSE_CMD[@]}" -f docker-compose-nim-local.yaml down --remove-orphans || true
 else
-  "${COMPOSE_CMD[@]}" -f docker-compose.yaml -f "${MAIN_OVERRIDE_FILE}" down --remove-orphans || true
+  "${COMPOSE_CMD[@]}" -f docker-compose.yaml down --remove-orphans || true
 fi
 
 echo "Stopped"
