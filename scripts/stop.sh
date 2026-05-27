@@ -21,6 +21,7 @@ else
 fi
 
 NIM_RUN_MODE="${NIM_RUN_MODE:-api}"
+export COMPOSE_PROJECT_NAME="${COMPOSE_PROJECT_NAME:-aihub-shop-retail-provider}"
 cd "${ROOT_DIR}"
 
 if [[ "${NIM_RUN_MODE}" == "local_nim" ]]; then

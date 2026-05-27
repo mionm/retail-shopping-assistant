@@ -41,6 +41,7 @@ source <(sed 's/\r$//' "${ENV_FILE}")
 
 NIM_RUN_MODE="${NIM_RUN_MODE:-api}"
 API_KEY="${NVIDIA_API_KEY:-${NGC_API_KEY:-}}"
+export COMPOSE_PROJECT_NAME="${COMPOSE_PROJECT_NAME:-aihub-shop-retail-provider}"
 PORT_MIN="${PORT_MIN:-6000}"
 PORT_MAX="${PORT_MAX:-6050}"
 ALLOCATED_PORTS=""
